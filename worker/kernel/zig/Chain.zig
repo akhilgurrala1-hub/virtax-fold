@@ -21,7 +21,8 @@ pub fn below(chain: *const Chain, index: u64, depth: u32) Layer.Error!?*kernel.P
     return null;
 }
 
-pub const Owned = struct { page: *kernel.Page, displaced: ?*kernel.Page };
+/// `unmapped`: nothing maps the page's index any more, and nothing can until the bucket's lock is dropped.
+pub const Owned = struct { page: *kernel.Page, displaced: ?*kernel.Page = null, unmapped: bool = false };
 
 pub fn owned(chain: *const Chain, region: *Region, index: u64) Layer.Error!Owned {
     const top_layer = chain.top();
@@ -34,7 +35,7 @@ pub fn owned(chain: *const Chain, region: *Region, index: u64) Layer.Error!Owned
             region.zap(index, 1);
             const mine = kernel.store.unfold(top_layer.store, index, page, fresh);
             if (mine != fresh) kernel.page.put(fresh);
-            return .{ .page = mine orelse return error.OutOfMemory, .displaced = null };
+            return .{ .page = mine orelse return error.OutOfMemory, .unmapped = true };
         }
         const found = kernel.store.unzero(top_layer.store, index, fresh);
         if (found != fresh) kernel.page.put(fresh);
