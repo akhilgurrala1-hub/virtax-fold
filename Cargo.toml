@@ -25,6 +25,7 @@ members = [
     "plugins/try",
     "program",
     "worker/bin",
+    "worker/fold",
     "worker/images",
     "worker/kernel",
     "worker/network",

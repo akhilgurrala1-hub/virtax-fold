@@ -531,8 +531,7 @@ impl Control {
             let mut argument = abi::Fold::zeroed();
             argument.from = from.encode();
             argument.into = into.encode();
-            argument.count =
-                u32::try_from(some.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
+            argument.count = u32::try_from(some.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
             for (to, (from, into)) in argument.pairs.iter_mut().zip(some) {
                 to.from = from.unwrap_or(abi::ZEROS);
                 to.into = *into;

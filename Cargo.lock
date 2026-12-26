@@ -5786,6 +5786,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "virtax-fold"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde_json",
+ "virtax-host-module",
+ "virtax-machine",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "virtax-guest-module"
 version = "0.0.0"
 

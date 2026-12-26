@@ -1,0 +1,63 @@
+#!/bin/bash
+# What folding gives back on a real workload, end to end, on a worker whose host module takes the fold call.
+#
+# N forks of one point each install and import the same Python packages, as agents or CI jobs started from one image
+# do. Then virtax-fold runs, and the host module says what it holds before and after. Every machine checks the
+# SHA-256 of every file it installed before folding, after it, and after writing over folded memory.
+#
+# usage: bench.sh [N]     (N: 5)     MEM=1G  JOB=...  FOLD=path to virtax-fold; vx is set up by VIRTAX_API and VIRTAX_API_KEY
+set -euo pipefail
+N=${1:-5} MEM=${MEM:-1G} T=fold-bench-$RANDOM
+JOB=${JOB:-'pip install -q --no-input --root-user-action=ignore pandas scikit-learn && python3 -c "import pandas, sklearn"'}
+FOLD=${FOLD:-$HOME/virtax-hack/upstream/target/release/virtax-fold}
+. "${ENVIRONMENT:-$HOME/virtax-hack/fold/env.sh}"
+
+machines=() disks=() point='' network=''
+clean() {
+    for m in "${machines[@]}"; do (vx machine stop "$m" --wait; vx machine remove "$m") >/dev/null 2>&1 & done
+    wait
+    [ -z "$point" ] || vx point remove "$point" >/dev/null 2>&1 || true
+    for d in "${disks[@]}"; do vx disk remove "$d" >/dev/null 2>&1 || true; done
+    [ -z "$network" ] || vx network remove "$network" >/dev/null 2>&1 || true
+}
+trap clean EXIT
+id() { jq -r .id; }
+in_all() { # every fork at once; fails if one does
+    local pids=() m; for m in "${forks[@]}"; do vx machine exec "$m" -- sh -c "$1" & pids+=($!); done
+    for p in "${pids[@]}"; do wait "$p"; done
+}
+sums='find /usr/local/lib/python3.13 -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum'
+look() { sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY "$FOLD" --vx "$(command -v vx)" --looks "$1" --rest 1 --cpu "${CPU:-50}"; }
+
+network=$(vx network create --name "$T" --json | id)
+disk=$(vx disk from-image docker.io/library/python:3.13-slim --architecture "${ARCHITECTURE:-arm64}" --name "$T" --json | id)
+disks+=("$disk"); vx disk wait "$disk" >/dev/null
+# tini-like: sh as the first program ends at once when it is asked to, where sleep alone would be waited for.
+base=$(vx machine create "$disk" --name "$T" --cpus 2 --memory "$MEM" --net "eth0=$network" --wait --json -- \
+    sh -c 'trap "exit 0" TERM; while :; do sleep 1; done' | id)
+machines+=("$base")
+vx machine exec "$base" -- python3 -c 'print("the base machine is up")'
+point=$(vx machine capture "$base" --name "$T" --json | id); vx point wait "$point" >/dev/null
+boot=$(vx point get "$point" --json | jq -r '.disks[]|select(.name=="boot").disk')
+
+forks=()
+for i in $(seq "$N"); do
+    copy=$(vx disk copy "$boot" --name "$T-$i" --json | id); disks+=("$copy"); vx disk wait "$copy" >/dev/null
+    fork=$(vx machine create "$copy" --point "$point" --name "$T-$i" --label "fold=$T" --net "eth0=$network" --wait --json | id)
+    machines+=("$fork"); forks+=("$fork")
+done
+echo "== $N forks run the job"
+in_all "$JOB" >/dev/null
+in_all "$sums" | sort >/tmp/"$T".before
+echo "== folding"
+look 3 | tee /tmp/"$T".look
+grep -q "look 2: $N machines" /tmp/"$T".look && ! grep -q "look 2: .*folded now 0 MiB" /tmp/"$T".look || { echo "nothing was folded" >&2; exit 1; }
+in_all "$sums" | sort >/tmp/"$T".folded
+cmp /tmp/"$T".before /tmp/"$T".folded && echo "== every installed file reads as it did, in all $N machines"
+echo "== each machine writes its own 64 MiB over what it holds, then all is checked again"
+in_all 'head -c 67108864 /dev/urandom >/tmp/own && sha256sum /tmp/own >/tmp/own.sum && sha256sum -c /tmp/own.sum >/dev/null'
+look 2
+in_all 'sha256sum -c /tmp/own.sum' >/dev/null
+in_all "$sums" | sort >/tmp/"$T".after
+cmp /tmp/"$T".before /tmp/"$T".after && echo "== and still does, and each machine reads its own 64 MiB"
+rm -f /tmp/"$T".*

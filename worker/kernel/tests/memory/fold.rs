@@ -224,7 +224,8 @@ fn pages_of_one_machine_fold_together_and_pages_of_zeros_hold_no_memory() {
 fn a_folded_page_is_told_as_written_exactly_when_its_machine_wrote_it() {
     let control = crate::common::open().unwrap();
     let made = twins(&control, 2, PAGES, "told");
-    let told = |region: &Region| pages(&control.written(&region.name, region.size).unwrap().unwrap());
+    let told =
+        |region: &Region| pages(&control.written(&region.name, region.size).unwrap().unwrap());
     assert_eq!(told(&made[0].0), vec![(0, PAGES)]);
     folded(&control, &made[0].0, &made[1].0, &all(PAGES));
     assert_eq!(told(&made[0].0), vec![], "a fold is no write");
@@ -249,7 +250,7 @@ fn a_layer_frozen_after_its_pages_were_folded_keeps_them_for_the_machines_over_i
     let child = mapped(
         &control,
         PAGES,
-        &[frozen.clone()],
+        std::slice::from_ref(&frozen),
         &format!("fold-child-{}", std::process::id()),
     );
     for index in 0..PAGES {
@@ -295,7 +296,7 @@ fn a_layer_of_a_file_is_not_folded() {
     let made = mapped(
         &control,
         PAGES,
-        &[base.layer.clone()],
+        std::slice::from_ref(&base.layer),
         &format!("fold-over-file-{}", std::process::id()),
     );
     let _ = made.1.page(0)[0];
@@ -440,10 +441,7 @@ fn folding_while_machines_write_never_gives_one_machine_a_byte_of_another() {
                     .put_away(Some(&file.host()), Some(Bytes(MIB)))
                     .unwrap();
                 for region in regions {
-                    control
-                        .written(&region.name, region.size)
-                        .unwrap()
-                        .unwrap();
+                    control.written(&region.name, region.size).unwrap().unwrap();
                 }
                 std::thread::sleep(Duration::from_millis(30));
                 control.put_away(Some(&file.host()), None).unwrap();
@@ -458,8 +456,61 @@ fn folding_while_machines_write_never_gives_one_machine_a_byte_of_another() {
     });
     let (writes, folds) = (writes.into_inner(), folds.into_inner());
     println!("virtax-try: {writes} pages written and {folds} folded in {seconds} s, no byte wrong");
-    assert!(writes > 1000 && folds > 1000, "{writes} writes, {folds} folds");
+    assert!(
+        writes > 1000 && folds > 1000,
+        "{writes} writes, {folds} folds"
+    );
     removed(&control, made);
     drop(away);
     assert_eq!(in_memory(&control), before, "every page is given back once");
+}
+
+/// What folding costs a machine that writes to the page after all, beside
+/// what a fork pays anyway for its first write to a page of its point.
+#[test]
+#[ignore = "needs root and the host module loaded"]
+fn a_first_write_to_a_folded_page_costs_about_what_one_to_a_shared_layer_does() {
+    const MANY: u64 = 64 * MIB / PAGE;
+    let control = crate::common::open().unwrap();
+    let mut made = twins(&control, 2, MANY, "cost");
+    let each = |mapping: &Mapping| {
+        let started = Instant::now();
+        for index in 0..MANY {
+            mapping.write(index, 9);
+        }
+        started.elapsed().as_nanos() as u64 / MANY
+    };
+    let read = |mapping: &Mapping| {
+        for index in 0..MANY {
+            assert!(mapping.page(index)[0] == pattern(1, index)[0]);
+        }
+    };
+    made[0].0 = freeze(&control, &made[0].0);
+    let frozen = frozen_layer(&made[0].0);
+    let fork = mapped(
+        &control,
+        MANY,
+        std::slice::from_ref(&frozen),
+        &format!("fold-cost-fork-{}", std::process::id()),
+    );
+    let (base, twin) = (twins(&control, 1, MANY, "cost-base"), &made[1]);
+    let started = Instant::now();
+    let came = folded(&control, &base[0].0, &twin.0, &all(MANY));
+    let fold = started.elapsed().as_nanos() as u64 / MANY;
+    assert_eq!(came as u64, MANY);
+    read(&fork.1);
+    read(&twin.1);
+    let (of_fork, of_folded) = (each(&fork.1), each(&twin.1));
+    println!(
+        "virtax-try: a fold takes {fold} ns a page; a first write to a folded page {of_folded} ns, to a page of a shared layer {of_fork} ns, a write after that {} ns",
+        each(&twin.1)
+    );
+    assert!(
+        of_folded < of_fork * 4,
+        "{of_folded} ns against {of_fork} ns"
+    );
+    made.push(fork);
+    made.extend(base);
+    removed(&control, made);
+    forgotten(&control, [&frozen]);
 }

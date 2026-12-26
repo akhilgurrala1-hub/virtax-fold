@@ -1,0 +1,17 @@
+[package]
+name = "virtax-fold"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+virtax-host-module = { path = "../kernel" }
+virtax-machine.workspace = true
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+[lints]
+workspace = true
