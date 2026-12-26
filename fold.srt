@@ -1,0 +1,63 @@
+1
+00:00:00,000 --> 00:00:04,900
+Five virtual machines on one server, all started from the same snapshot.
+
+2
+00:00:05,000 --> 00:00:09,599
+At first they share its memory, so five cost little more than one.
+
+3
+00:00:09,699 --> 00:00:15,366
+Then each one installs the same packages. Now the server holds the same bytes five times.
+
+4
+00:00:15,466 --> 00:00:22,933
+Virtax could not share that again while the machines run. Linux’s own tool, KSM, passes over this memory.
+
+5
+00:00:23,033 --> 00:00:28,699
+So I built Fold. It finds the equal pages and keeps one, while the machines run.
+
+6
+00:00:28,799 --> 00:00:34,666
+This is a real run, sped up. Five machines install NumPy, and free memory goes down.
+
+7
+00:00:34,766 --> 00:00:42,966
+Fold looks twice, then folds. By Linux’s own count, 511 MiB come back.
+
+8
+00:00:43,066 --> 00:00:54,999
+With pandas and scikit-learn, five machines go from 3442 to 1487 MiB. That is 57% less.
+
+9
+00:00:55,099 --> 00:01:00,199
+Afterwards, each machine checked every file it had installed. Nothing had changed.
+
+10
+00:01:00,299 --> 00:01:04,100
+The program only makes guesses. The kernel module decides.
+
+11
+00:01:04,200 --> 00:01:12,966
+It takes a page out of every machine’s reach, compares all 4096 bytes, then does the same with the other, and compares again.
+
+12
+00:01:13,066 --> 00:01:17,466
+Only then does it let one go. A wrong guess changes nothing.
+
+13
+00:01:17,566 --> 00:01:23,433
+When a machine writes to a shared page, it gets its own copy first. The others never see it.
+
+14
+00:01:23,533 --> 00:01:30,500
+In the hardest test, machines write at random while their pages are folded. Not one byte was wrong.
+
+15
+00:01:30,599 --> 00:01:35,599
+Sharing is off by default. Only machines you give the same label ever share.
+
+16
+00:01:35,699 --> 00:01:42,366
+Fold, for Virtax. The code, the tests and the limits are in the repository.
