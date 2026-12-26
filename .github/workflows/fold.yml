@@ -1,0 +1,40 @@
+# The host module's own suite, with the tests of fold, on x86-64: in a virtual machine that boots Ubuntu's stock kernels.
+name: fold
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash # with pipefail
+jobs:
+  module:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: fold on 6.17, kernel: "6.17", tests: "fold::" }
+          - { name: fold on 7.0, kernel: "7.0", tests: "fold::" }
+          - { name: the rest on 7.0, kernel: "7.0", tests: "--skip fold::" }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo chmod 666 /dev/kvm && nproc && free -m && lscpu | grep Model.name
+      - run: ./setup --without-go-modules
+      - run: worker/kernel/try/stock "$KERNEL" 2>&1 | tee suite.log
+        env:
+          KERNEL: ${{ matrix.kernel }}
+          VIRTAX_TRY_FILTER: ${{ matrix.tests }}
+      - if: always()
+        run: grep -aE "^test |virtax-try:|panicked|test result" suite.log | cut -c1-300 >>"$GITHUB_STEP_SUMMARY"
+  finder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: ./setup --without-go-modules
+      - run: cargo test -p virtax-fold && cargo clippy -p virtax-fold -- -D warnings

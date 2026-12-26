@@ -1,3 +1,5 @@
+> **This is a fork of [Virtax](https://github.com/boxd-sh/virtax), made for its holiday hackathon.** It adds *Fold*: machines that run on one server and hold the same memory share one copy of it again. **What it does, how to run it and what is new: [FOLD.md](FOLD.md).** Everything below is Virtax's own README.
+
 ![Virtax](.github/assets/virtax-logo-light.png#gh-light-mode-only)
 ![Virtax](.github/assets/virtax-logo-dark.png#gh-dark-mode-only)
 

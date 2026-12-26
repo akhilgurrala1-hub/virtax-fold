@@ -5,15 +5,16 @@
 # do. Then virtax-fold runs, and the host module says what it holds before and after. Every machine checks the
 # SHA-256 of every file it installed before folding, after it, and after writing over folded memory.
 #
-# usage: bench.sh [N]     (N: 5)     MEM=1G  JOB=...  FOLD=path to virtax-fold; vx is set up by VIRTAX_API and VIRTAX_API_KEY
+# usage: worker/fold/bench/run [N]     (N: 5)     MEM=1G  JOB=...  FOLD=path to virtax-fold; vx is set up by VIRTAX_API and VIRTAX_API_KEY
 set -euo pipefail
 N=${1:-5} MEM=${MEM:-1G} T=fold-bench-$RANDOM
-JOB=${JOB:-'pip install -q --no-input --root-user-action=ignore pandas scikit-learn && python3 -c "import pandas, sklearn"'}
-FOLD=${FOLD:-$HOME/virtax-hack/upstream/target/release/virtax-fold}
-. "${ENVIRONMENT:-$HOME/virtax-hack/fold/env.sh}"
+JOB=${JOB:-'pip install -q --no-input --root-user-action=ignore --disable-pip-version-check pandas scikit-learn && python3 -c "import pandas, sklearn"'}
+FOLD=${FOLD:-$(dirname "$0")/../../../target/release/virtax-fold}
+: "${VIRTAX_API:?the address of the cluster}" "${VIRTAX_API_KEY:?its key}"
 
-machines=() disks=() point='' network=''
+at=$(mktemp -d) machines=() disks=() point='' network=''
 clean() {
+    rm -rf "$at"
     for m in "${machines[@]}"; do (vx machine stop "$m" --wait; vx machine remove "$m") >/dev/null 2>&1 & done
     wait
     [ -z "$point" ] || vx point remove "$point" >/dev/null 2>&1 || true
@@ -27,6 +28,8 @@ in_all() { # every fork at once; fails if one does
     for p in "${pids[@]}"; do wait "$p"; done
 }
 sums='find /usr/local/lib/python3.13 -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum'
+timed() { local t=$EPOCHREALTIME; "${@:2}"; echo "   $1: $(echo "$EPOCHREALTIME - $t" | bc | cut -c1-6) s" >&2; }
+check() { timed "$1" in_all "$sums" | sort >"$at/now"; cmp "$at/before" "$at/now"; } # ends the run if a file differs
 look() { sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY "$FOLD" --vx "$(command -v vx)" --looks "$1" --rest 1 --cpu "${CPU:-50}"; }
 
 network=$(vx network create --name "$T" --json | id)
@@ -47,17 +50,18 @@ for i in $(seq "$N"); do
     machines+=("$fork"); forks+=("$fork")
 done
 echo "== $N forks run the job"
-in_all "$JOB" >/dev/null
-in_all "$sums" | sort >/tmp/"$T".before
+timed "the job" in_all "$JOB" >/dev/null
+in_all "$sums" | sort >"$at/before"
+check "reading every installed file, before folding"
 echo "== folding"
-look 3 | tee /tmp/"$T".look
-grep -q "look 2: $N machines" /tmp/"$T".look && ! grep -q "look 2: .*folded now 0 MiB" /tmp/"$T".look || { echo "nothing was folded" >&2; exit 1; }
-in_all "$sums" | sort >/tmp/"$T".folded
-cmp /tmp/"$T".before /tmp/"$T".folded && echo "== every installed file reads as it did, in all $N machines"
-echo "== each machine writes its own 64 MiB over what it holds, then all is checked again"
+look 3 | tee "$at/look"
+grep -q "look 2: $N machines" "$at/look" && ! grep -q "look 2: .*folded now 0 MiB" "$at/look" || { echo "nothing was folded" >&2; exit 1; }
+check "reading them, the first time after folding"
+check "reading them, the second time"
+echo "== every installed file reads as it did, in all $N machines"
+echo "== each machine writes its own 64 MiB, then all is folded and checked again"
 in_all 'head -c 67108864 /dev/urandom >/tmp/own && sha256sum /tmp/own >/tmp/own.sum && sha256sum -c /tmp/own.sum >/dev/null'
 look 2
 in_all 'sha256sum -c /tmp/own.sum' >/dev/null
-in_all "$sums" | sort >/tmp/"$T".after
-cmp /tmp/"$T".before /tmp/"$T".after && echo "== and still does, and each machine reads its own 64 MiB"
-rm -f /tmp/"$T".*
+check "reading every installed file"
+echo "== and still does, and each machine reads its own 64 MiB"

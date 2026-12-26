@@ -1,0 +1,21 @@
+#!/bin/bash
+# Builds this checkout's host module and puts it in place of the installed one, on a single-node server of one's own.
+# It stops every machine there. The installed module is kept beside it as virtax_host.ko.zst.released.
+#
+# usage: worker/fold/bench/install
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+export VIRTAX_KERNEL_HEADERS=/lib/modules/$(uname -r)/build
+module=$(cargo build --release -p virtax-host-module --message-format=json 2>/dev/null |
+    jq -r 'select(.reason=="build-script-executed" and (.package_id|contains("worker/kernel"))).out_dir' | tail -1)/module/virtax_host.ko
+[ -f "$module" ]; ! modinfo -F parm "$module" | grep -q 'for tests'
+units="virtax-ingress virtax-worker virtax-storage"
+sudo systemctl stop $units; sudo pkill -x virtax-vmm || true
+for _ in $(seq 20); do pgrep -x virtax-vmm >/dev/null || break; sleep 0.5; done
+sudo rmmod virtax_host
+at=/lib/modules/$(uname -r)/updates/dkms
+[ -f "$at/virtax_host.ko.zst.released" ] || sudo cp "$at/virtax_host.ko.zst" "$at/virtax_host.ko.zst.released"
+zstd -qc "$module" | sudo tee "$at/virtax_host.ko.zst" >/dev/null
+sudo depmod; sudo modprobe virtax_host
+echo "fold: $(cat /sys/module/virtax_host/parameters/fold), ABI $(cat /sys/module/virtax_host/parameters/abi)"
+sudo systemctl start virtax-storage virtax-worker virtax-ingress
