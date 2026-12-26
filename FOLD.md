@@ -2,6 +2,10 @@
 
 Virtax starts a machine from a point in a fraction of a second because the new machine shares the point's memory. That sharing only ever goes down. Every page a machine writes becomes its own for good, even when the machine beside it writes the very same bytes: the same packages installed, the same model loaded, the same build run.
 
+[![Free memory during a recorded run: it falls while five machines install NumPy and jumps back up when Fold runs](https://raw.githubusercontent.com/akhilgurrala1-hub/virtax-fold/video/run.jpg)](https://github.com/akhilgurrala1-hub/virtax-fold/blob/video/fold.mp4)
+
+[Watch the video](https://github.com/akhilgurrala1-hub/virtax-fold/blob/video/fold.mp4) (1 min 43 s; the picture is from the recorded run in it).
+
 Fold brings those pages back together **while the machines run**. Five forks that each install pandas and scikit-learn:
 
 | | memory the server holds |
@@ -9,7 +13,7 @@ Fold brings those pages back together **while the machines run**. Five forks tha
 | before | 3442 MiB |
 | after two looks, 28 s | **1487 MiB** (57% less) |
 
-Every machine then read back every file it had installed, by SHA-256: all as before. Each wrote 64 MiB of its own, everything was folded and read once more, and it still was. Three forks that install only numpy go from 712 to 424 MiB (40% less).
+Every machine then read back every file it had installed, by SHA-256: all as before. Each wrote 64 MiB of its own, everything was folded and read once more, and it still was. Five forks that install only NumPy go from 1128 to 564 MiB, and Linux's own `MemAvailable` rises by 511 MiB as they are folded.
 
 ## What is new
 
@@ -49,19 +53,20 @@ The rest of Virtax is unchanged: its released 0.1.21 worker runs on this module 
 ## Tests
 
 - Ten new tests in [`tests/memory/fold.rs`](worker/kernel/tests/memory/fold.rs), run in a throwaway VM: writes to folded pages, freezing, removing and putting away machines that hold them, and what the dirty-page record for live moves says.
-- One of them has machines write at random while their pages are folded, and checks every byte: 891,566 pages written and 296,829 folded in 20 s, no byte wrong.
-- Virtax's own suite for the module: 101 of 102 pass. The one that does not, `giving_up_a_large_layer_mostly_put_away_holds_up_no_other_machines_work_in_the_module`, fails the same way here without this change; it is a timing test, and this server is itself a VM.
+- One of them has machines write at random while their pages are folded, and checks every byte: 802,233 pages written and 275,665 folded in 20 s here, 234,802 and 18,196 on a two-processor AMD machine, no byte wrong on either.
+- Virtax's own suite for the module: all 102 pass on x86-64. On my arm64 server 101 do. The other, `giving_up_a_large_layer_mostly_put_away_holds_up_no_other_machines_work_in_the_module`, fails the same way there without this change; it is a timing test, and that server is itself a VM.
+- [GitHub Actions](https://github.com/akhilgurrala1-hub/virtax-fold/actions/workflows/fold.yml) runs all of it on x86-64, in VMs that boot Ubuntu's stock kernels: the new tests on 6.17 and 7.0, the rest on 7.0.
 
 ## What it costs, and what it does not do
 
 - Finding and folding 1955 MiB read 3360 MiB twice and took 12 s of one processor's work. Looking again when nothing has changed takes about a second of work.
-- A fold takes 3.2 µs a page. The first write to a folded page takes 3.7 µs, against 1.4 µs for the first write to a page of a layer the machine shares with its point.
+- The first write to a folded page costs about what a machine pays anyway for its first write to a page it shares with its point: 1.0 µs against 1.1 µs here, 3.2 to 3.5 against 3.5 to 3.8 on GitHub's AMD machines. A test holds it to at most twice. A fold takes 1.3 µs a page here and 2.3 to 3.3 there.
 - Reading the installed files took 251 s right after folding, against 242 s before (five machines at once, on a server that is itself a VM). Read again, it took 173 s.
 - A fold takes the module's global lock, 256 pairs at a time at most.
 - It works on 4 KiB pages, on one server. It does not fold into the layers machines already share, or into a layer read from a file.
 - With put-away on, it reads pages that were put away back from their file to look at them.
 - The last machine to hold a folded page still pays for one copy when it writes to it.
-- Everything here was measured on one arm64 server that is itself a VM on a laptop. It has not run on x86-64 or on bare metal.
+- The memory figures come from one arm64 server that is itself a VM on a laptop. On x86-64 the module's tests have run, but no whole Virtax server with Fold; nothing here has run on bare metal.
 
 ## Licences
 

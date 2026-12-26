@@ -479,7 +479,7 @@ fn a_first_write_to_a_folded_page_costs_about_what_one_to_a_shared_layer_does() 
         "virtax-try: a fold takes {fold} ns a page; a first write to a folded page {of_folded} ns, to a page of a shared layer {of_fork} ns, a write after that {after} ns"
     );
     assert!(
-        of_folded < of_fork * 4,
+        of_folded < of_fork * 2,
         "{of_folded} ns against {of_fork} ns"
     );
 }
