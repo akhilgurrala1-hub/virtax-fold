@@ -1,6 +1,7 @@
 const std = @import("std");
 const abi = @import("abi.zig");
 const Away = @import("Away.zig");
+const fold = @import("fold.zig");
 const freeze = @import("freeze.zig");
 const merge = @import("merge.zig");
 const kernel = @import("kernel.zig");
@@ -264,6 +265,15 @@ fn putAway(argument: *abi.PutAway) c_int {
     return done(argument);
 }
 
+fn foldPages(argument: *abi.Fold) c_int {
+    if (argument.count > abi.most_pairs) return -E.INVAL;
+    if (!names.isValid(&argument.from) or !names.isValid(&argument.into)) return -E.INVAL;
+    const from = Layer.find(&argument.from) orelse return failed(argument, .no_such_layer);
+    const into = Layer.find(&argument.into) orelse return failed(argument, .no_such_layer);
+    fold.pages(from, into, argument.pairs[0..argument.count]);
+    return done(argument);
+}
+
 fn forgetLayer(argument: *abi.Forget) c_int {
     const layer = Layer.find(&argument.layer) orelse return failed(argument, .no_such_layer);
     if (layer.under != 0) return failed(argument, .layer_in_use);
@@ -350,6 +360,7 @@ fn locked(command: u32, argument: [*]u8) c_int {
         abi.control.remove => removeRegion(@ptrCast(@alignCast(argument))),
         abi.control.forget => forgetLayer(@ptrCast(@alignCast(argument))),
         abi.control.put_away => putAway(@ptrCast(@alignCast(argument))),
+        abi.control.fold => @call(.never_inline, foldPages, .{@as(*abi.Fold, @ptrCast(@alignCast(argument)))}),
         abi.control.held => Away.held(@ptrCast(@alignCast(argument))),
         abi.control.merge => mergeLayers(@ptrCast(@alignCast(argument))),
         else => -E.NOTTY,

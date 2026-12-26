@@ -7,6 +7,7 @@ mod common;
 mod dirty;
 mod fault_lock;
 mod faults;
+mod fold;
 mod freeze;
 mod given_back;
 mod giving_up;

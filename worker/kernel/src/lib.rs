@@ -13,7 +13,7 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::Path;
 
-pub use control::{Control, Held, Keeping, Listed, Told};
+pub use control::{Came, Control, Held, Keeping, Listed, Told};
 pub use failures::{
     CreateFailure, Error, ExportFailure, ForgetFailure, FreezeFailure, LayerExists, LayerInUse,
     LayerIncomplete, MergeFailure, NoRoom, NoSuchLayer, NoSuchMemory, NoSuchRegion, NotShared,
@@ -33,6 +33,8 @@ pub const PAGE: u64 = 4096;
 const COPIES_OUTSIDE_LOCKS: &str = "/sys/module/virtax_host/parameters/copies_outside_locks";
 /// Where the loaded host module says the number of the ABI it speaks.
 pub const ABI_PARAMETER: &str = "/sys/module/virtax_host/parameters/abi";
+/// Says whether the loaded host module takes [`Control::fold`].
+const FOLD_PARAMETER: &str = "/sys/module/virtax_host/parameters/fold";
 const MODULE: &str = "/sys/module/virtax_host";
 
 /// The numbers of the module's ABI this build can use: 2, and 1, which has
@@ -79,6 +81,11 @@ fn known_abi_at(module: &Path) -> io::Result<Option<u32>> {
             "the host module speaks ABI {speaks}; this build knows {KNOWN_ABIS:?}: load the module built with it"
         ))),
     }
+}
+
+/// Whether the loaded host module takes [`Control::fold`]; false with none loaded.
+pub fn folds() -> bool {
+    std::fs::read_to_string(FOLD_PARAMETER).is_ok_and(|said| said.trim() == "Y")
 }
 
 /// Whether the loaded host module copies to and from its callers only with

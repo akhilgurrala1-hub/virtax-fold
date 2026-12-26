@@ -156,6 +156,12 @@ pub fn markReleased(region: *Region, index: u64) void {
     _ = @atomicRmw(u64, &region.writable[index / 64], .And, ~bit, .monotonic);
 }
 
+/// A page unmapped to be shared is writable no more. Whether it was written
+/// is told as before: its bytes stay the same.
+pub fn markUnmapped(region: *Region, index: u64) void {
+    _ = @atomicRmw(u64, &region.writable[index / 64], .And, ~(@as(u64, 1) << @intCast(index % 64)), .monotonic);
+}
+
 pub fn markWritten(region: *Region, index: u64) void {
     const bit = @as(u64, 1) << @intCast(index % 64);
     _ = @atomicRmw(u64, &region.written[index / 64], .Or, bit, .monotonic);

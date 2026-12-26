@@ -49,15 +49,6 @@ static void virtax_holds(struct xarray *store, u64 pages)
 	atomic64_add(pages, &virtax_store_of(store)->held);
 }
 
-static void virtax_gone(struct xarray *store, u64 pages)
-{
-	if (!pages)
-		return;
-	atomic64_sub(pages, &virtax_held);
-	atomic64_sub(pages, &virtax_store_of(store)->held);
-	virtax_away_freed();
-}
-
 static void virtax_away_counted(struct xarray *store, s64 slots)
 {
 	atomic64_add(slots, &virtax_store_of(store)->away);
@@ -131,6 +122,37 @@ void virtax_store_put(struct xarray *store)
 #define VIRTAX_FREED_AT_ONCE 1024
 
 /*
+ * A page that comes to a store, or leaves it. The store counts the pages it
+ * has; the module counts the memory they take, a page several stores have
+ * (virtax_page_folded) once: from the first that has it until the last lets
+ * go. A page leaves before its reference is dropped.
+ */
+static void virtax_came(struct xarray *store, struct page *page)
+{
+	if (!virtax_counted(page))
+		return;
+	atomic64_inc(&virtax_store_of(store)->held);
+	if (virtax_page_shared(page))
+		atomic64_inc(&virtax_held);
+}
+
+static void virtax_unheld(struct page *page)
+{
+	if (!virtax_page_unshared(page))
+		return;
+	atomic64_dec(&virtax_held);
+	virtax_away_freed();
+}
+
+static void virtax_left(struct xarray *store, struct page *page)
+{
+	if (!virtax_counted(page))
+		return;
+	atomic64_dec(&virtax_store_of(store)->held);
+	virtax_unheld(page);
+}
+
+/*
  * Counts what an emptying walk gave back so far: `held` and the keep's
  * arithmetic see the pages go as they go, not only once a large layer's
  * walk ends.
@@ -164,8 +186,12 @@ void virtax_store_free(struct xarray *store)
 		u64 slot = virtax_slot_of(entry);
 
 		if (!xa_is_value(entry)) {
-			if (virtax_counted(entry))
+			if (virtax_counted(entry)) {
 				pages++;
+				/* Others have it still: virtax_store_freed takes it off with the rest. */
+				if (!virtax_page_unshared(entry))
+					atomic64_inc(&virtax_held);
+			}
 			put_page(entry);
 		} else if (slot) {
 			virtax_away_free_slot(slot - 1);
@@ -244,7 +270,7 @@ struct page *virtax_store_offer(struct xarray *store, u64 index, struct page *pa
 		return NULL;
 	}
 	if (!old) {
-		virtax_holds(store, virtax_counted(page));
+		virtax_came(store, page);
 		return page;
 	}
 	return xa_is_value(old) ? NULL : old;
@@ -343,7 +369,7 @@ bool virtax_store_put_away(struct xarray *store, u64 index, struct page *page, u
 
 	if (old != page)
 		return false;
-	virtax_gone(store, virtax_counted(page));
+	virtax_left(store, page);
 	virtax_away_counted(store, 1);
 	return true;
 }
@@ -376,7 +402,7 @@ bool virtax_store_restore(struct xarray *store, u64 index, u64 slot, struct page
 			restored = xa_cmpxchg(store, index, was, page, GFP_NOWAIT) == was;
 	}
 	if (restored) {
-		virtax_holds(store, 1);
+		virtax_came(store, page);
 		virtax_away_counted(store, -1);
 	}
 	spin_unlock(&whole->emptying);
@@ -396,7 +422,7 @@ struct page *virtax_store_bring(struct xarray *store, u64 index, u64 entry, stru
 	if (xa_is_err(old))
 		return NULL;
 	if (old == xa_mk_value(entry)) {
-		virtax_holds(store, 1);
+		virtax_came(store, page);
 		virtax_away_counted(store, -1);
 		*brought = true;
 		return page;
@@ -415,7 +441,7 @@ struct page *virtax_store_take(struct xarray *store, u64 index)
 	}
 	if (!entry || xa_is_value(entry))
 		return NULL;
-	virtax_gone(store, virtax_counted(entry));
+	virtax_left(store, entry);
 	return entry;
 }
 
@@ -425,8 +451,8 @@ bool virtax_store_drop(struct xarray *store, u64 index, struct page *page)
 
 	if (old != page)
 		return false;
+	virtax_left(store, page);
 	put_page(page);
-	virtax_gone(store, virtax_counted(page));
 	return true;
 }
 
@@ -442,12 +468,10 @@ int virtax_store_set(struct xarray *store, u64 index, struct page *page)
 			put_page(page);
 		return xa_err(old);
 	}
-	virtax_holds(store, virtax_counted(page));
+	virtax_came(store, page);
 	if (old && !xa_is_value(old)) {
-		bool counted = virtax_counted(old);
-
+		virtax_left(store, old);
 		put_page(old);
-		virtax_gone(store, counted);
 	} else if (virtax_slot_of(old)) {
 		virtax_away_free_slot(virtax_slot_of(old) - 1);
 		virtax_away_counted(store, -1);
@@ -463,6 +487,44 @@ struct page *virtax_store_unzero(struct xarray *store, u64 index, struct page *p
 		return xa_is_err(old) || xa_is_value(old) ? NULL : old;
 	put_page(old);
 	virtax_holds(store, 1);
+	return page;
+}
+
+/*
+ * Puts `kept`, a folded page or the zero page, in place of `held`, a page of
+ * the same bytes. False, with nothing changed, when the entry has changed. Once this store is counted no one writes it.
+ */
+bool virtax_store_fold(struct xarray *store, u64 index, struct page *held, struct page *kept)
+{
+	bool zero = kept == virtax_zero_page();
+
+	if (!zero && virtax_page_shared(kept))
+		atomic64_inc(&virtax_held);
+	get_page(kept);
+	if (xa_cmpxchg(store, index, held, kept, GFP_KERNEL) != held) {
+		if (!zero)
+			virtax_unheld(kept);
+		put_page(kept);
+		return false;
+	}
+	if (zero)
+		virtax_left(store, held);
+	else
+		virtax_unheld(held);
+	put_page(held);
+	return true;
+}
+
+/* As virtax_store_unzero, for a folded page whose bytes `page` has. */
+struct page *virtax_store_unfold(struct xarray *store, u64 index, struct page *folded, struct page *page)
+{
+	void *old = xa_cmpxchg(store, index, folded, page, GFP_KERNEL);
+
+	if (old != folded)
+		return xa_is_err(old) || xa_is_value(old) ? NULL : old;
+	atomic64_inc(&virtax_held);
+	virtax_unheld(folded);
+	put_page(folded);
 	return page;
 }
 

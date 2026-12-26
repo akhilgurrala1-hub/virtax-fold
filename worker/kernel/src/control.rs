@@ -513,6 +513,55 @@ impl Control {
         })
     }
 
+    /// Makes page `into` of the layer `into` and page `from` of the layer
+    /// `from` one page, for each pair whose bytes are the same; without a
+    /// `from`, drops the page if it holds only zeros. Pages are numbered
+    /// from the layer's start. The module compares the bytes itself, so a
+    /// pair that is no longer the same changes nothing ([`Came::Differs`]).
+    /// A write to either page afterwards takes its machine a copy first.
+    /// `ENOTTY` from a module without the call ([`folds`](crate::folds)).
+    pub fn fold(
+        &self,
+        from: &MemoryLayerName,
+        into: &MemoryLayerName,
+        pairs: &[(Option<u32>, u32)],
+    ) -> io::Result<Result<Vec<Came>, NoSuchLayer>> {
+        let mut answers = Vec::with_capacity(pairs.len());
+        for some in pairs.chunks(abi::MOST_PAIRS) {
+            let mut argument = abi::Fold::zeroed();
+            argument.from = from.encode();
+            argument.into = into.encode();
+            argument.count =
+                u32::try_from(some.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
+            for (to, (from, into)) in argument.pairs.iter_mut().zip(some) {
+                to.from = from.unwrap_or(abi::ZEROS);
+                to.into = *into;
+            }
+            // SAFETY: the argument is the struct this ioctl takes, and lives through the call.
+            unsafe { abi::fold(self.0.as_raw_fd(), &mut *argument) }?;
+            match argument.failure {
+                abi::NONE => {}
+                // Either may be the one: both are looked up by the call.
+                abi::NO_SUCH_LAYER => {
+                    return Ok(Err(NoSuchLayer {
+                        layer: into.clone(),
+                    }));
+                }
+                other => return Err(unknown(other)),
+            }
+            for pair in &argument.pairs[..some.len()] {
+                answers.push(match pair.came {
+                    0 => Came::Folded,
+                    1 => Came::Already,
+                    2 => Came::Differs,
+                    3 => Came::Busy,
+                    other => return Err(unknown(other)),
+                });
+            }
+        }
+        Ok(Ok(answers))
+    }
+
     pub fn held(&self) -> io::Result<Held> {
         let mut argument = abi::Held::zeroed();
         // SAFETY: the argument is the struct this ioctl takes, and lives through the call.
@@ -525,6 +574,20 @@ impl Control {
             regions: argument.regions,
         })
     }
+}
+
+/// What came of one pair of a [`Control::fold`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Came {
+    /// Both layers have one page now.
+    Folded,
+    /// They had it already.
+    Already,
+    /// Not the same bytes, by the module's own comparison.
+    Differs,
+    /// One of them is not held in memory, or is in use in a way that rules
+    /// it out for now, such as a read in flight.
+    Busy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

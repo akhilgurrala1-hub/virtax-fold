@@ -21,6 +21,10 @@ static uint abi = VIRTAX_ABI;
 module_param(abi, uint, 0444);
 MODULE_PARM_DESC(abi, "the number of the ABI the module speaks (read only)");
 
+static bool fold = true;
+module_param(fold, bool, 0444);
+MODULE_PARM_DESC(fold, "the module takes the fold call, which ABI 2 lacks (read only)");
+
 extern const u32 virtax_abi_version;
 
 static int __init virtax_host_init(void)

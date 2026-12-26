@@ -240,6 +240,27 @@ pub struct Take {
     pub mode: u32,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Pair {
+    pub from: u32,
+    pub into: u32,
+    pub came: u32,
+    pub reserved: u32,
+}
+
+pub const MOST_PAIRS: usize = 256;
+pub const ZEROS: u32 = u32::MAX;
+
+#[repr(C)]
+pub struct Fold {
+    pub from: Name,
+    pub into: Name,
+    pub pairs: [Pair; MOST_PAIRS],
+    pub count: u32,
+    pub failure: u32,
+}
+
 /// Takes a memory open: write() may lay into it until the taker seals it.
 pub const TAKE_OPEN: u32 = 1;
 
@@ -259,6 +280,7 @@ nix::ioctl_readwrite!(merge, b'x', 13, Merge);
 nix::ioctl_readwrite!(read, b'x', 14, Read);
 nix::ioctl_readwrite!(write, b'x', 15, Write);
 nix::ioctl_readwrite!(regions, b'x', 16, Regions);
+nix::ioctl_readwrite!(fold, b'x', 17, Fold);
 nix::ioctl_readwrite!(take, b'x', 1, Take);
 nix::ioctl_readwrite!(release, b'x', 2, Release);
 nix::ioctl_none!(seal, b'x', 3);
@@ -285,5 +307,5 @@ macro_rules! plain {
 
 plain!(
     Import, Create, Export, Map, Freeze, Merge, Read, Write, Written, Receive, Holds, Remove,
-    Forget, PutAway, Held, Open, Runs, Take, Listed, Regions
+    Forget, PutAway, Held, Open, Runs, Take, Listed, Regions, Fold
 );

@@ -194,6 +194,42 @@ pub const Regions = extern struct {
     total: u64,
 };
 
+/// One pair of a fold: page `from` of the one layer, offered as the copy to
+/// keep, and page `into` of the other. `came` is the answer.
+pub const Pair = extern struct {
+    from: u32,
+    into: u32,
+    came: Came,
+    reserved: u32,
+};
+
+pub const Came = enum(u32) {
+    /// Both layers have one page now.
+    folded = 0,
+    /// They had it already.
+    already = 1,
+    /// Not the same bytes: nothing changed.
+    differs = 2,
+    /// One is not held in memory, or something else still uses it now.
+    busy = 3,
+    _,
+};
+
+pub const most_pairs = 256;
+/// As `from`: the page `into` holds only zeros, and is to hold no memory.
+pub const zeros: u32 = 0xffff_ffff;
+
+/// Added beside ABI 2, whose calls and structs are as they were: the number
+/// stays, so that a release's own programs go on with this module, and the
+/// module's parameter `fold` says that it takes this call.
+pub const Fold = extern struct {
+    from: Name,
+    into: Name,
+    pairs: [most_pairs]Pair,
+    count: u32,
+    failure: Failure,
+};
+
 pub const Open = extern struct {
     layer: Name,
     size: u64,
@@ -241,6 +277,7 @@ pub const control = struct {
     pub const read = readWrite(14, Read);
     pub const write = readWrite(15, Write);
     pub const regions = readWrite(16, Regions);
+    pub const fold = readWrite(17, Fold);
 };
 
 pub const memory = struct {

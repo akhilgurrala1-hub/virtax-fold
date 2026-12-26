@@ -61,7 +61,7 @@ const settle_ms = 500;
 /// so it must drain first; or no slot left in the file at all.
 const Evicted = enum { one, none, later, full, no_room };
 
-const most_sharing = 256;
+pub const most_sharing = 256;
 /// The regions that share the layer being put away, and the pages of the run
 /// being put away: evictOne's, and only ever used under the module's lock,
 /// which every caller of evictOne holds (makeRoom, virtax_away_work). They
@@ -731,7 +731,7 @@ fn spare(layer: *Layer, index: u64) u64 {
     return last - index + 1;
 }
 
-fn sharing(layer: *Layer, into: *[most_sharing]*Region) u32 {
+pub fn sharing(layer: *Layer, into: *[most_sharing]*Region) u32 {
     var count: u32 = 0;
     var region = Region.all;
     while (region) |found| : (region = found.next) {

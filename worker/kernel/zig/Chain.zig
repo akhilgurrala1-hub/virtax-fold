@@ -1,6 +1,7 @@
 const abi = @import("abi.zig");
 const kernel = @import("kernel.zig");
 const Layer = @import("Layer.zig");
+const Region = @import("Region.zig");
 
 const Chain = @This();
 
@@ -22,11 +23,19 @@ pub fn below(chain: *const Chain, index: u64, depth: u32) Layer.Error!?*kernel.P
 
 pub const Owned = struct { page: *kernel.Page, displaced: ?*kernel.Page };
 
-pub fn owned(chain: *const Chain, index: u64) Layer.Error!Owned {
+pub fn owned(chain: *const Chain, region: *Region, index: u64) Layer.Error!Owned {
     const top_layer = chain.top();
     if (try top_layer.lookup(index)) |page| {
-        if (page != kernel.page.zero()) return .{ .page = page, .displaced = null };
+        const folded = kernel.page.isFolded(page);
+        if (page != kernel.page.zero() and !folded) return .{ .page = page, .displaced = null };
         const fresh = kernel.page.new() orelse return error.OutOfMemory;
+        if (folded) {
+            kernel.page.copy(fresh, page);
+            region.zap(index, 1);
+            const mine = kernel.store.unfold(top_layer.store, index, page, fresh);
+            if (mine != fresh) kernel.page.put(fresh);
+            return .{ .page = mine orelse return error.OutOfMemory, .displaced = null };
+        }
         const found = kernel.store.unzero(top_layer.store, index, fresh);
         if (found != fresh) kernel.page.put(fresh);
         return .{ .page = found orelse return error.OutOfMemory, .displaced = page };

@@ -94,6 +94,12 @@ pub const store = struct {
     extern fn virtax_store_read(of: *Store, index: u64, bounce: *Page) ?*Page;
     extern fn virtax_store_set(of: *Store, index: u64, page: *Page) c_int;
     extern fn virtax_store_unzero(of: *Store, index: u64, page: *Page) ?*Page;
+    extern fn virtax_store_fold(of: *Store, index: u64, held: *Page, kept: *Page) bool;
+    /// Puts `kept`, a folded page or the zero page, in place of `held`.
+    pub const fold = virtax_store_fold;
+    extern fn virtax_store_unfold(of: *Store, index: u64, folded: *Page, page: *Page) ?*Page;
+    /// Puts `page`, made for a write, in place of a folded page.
+    pub const unfold = virtax_store_unfold;
     pub const set = virtax_store_set;
     pub const unzero = virtax_store_unzero;
     pub const new = virtax_store_new;
@@ -130,6 +136,17 @@ pub const page = struct {
     pub const resched = virtax_resched;
     extern fn virtax_page_get(held: *Page) void;
     extern fn virtax_page_mapped(which: *Page) bool;
+    extern fn virtax_page_folded(which: *Page) bool;
+    /// Whether stores may share the page: then no one writes it in place.
+    pub const isFolded = virtax_page_folded;
+    extern fn virtax_page_seal(which: *Page) bool;
+    /// Makes a page only its one store holds a folded page; false when
+    /// anything else has a reference to it.
+    pub const seal = virtax_page_seal;
+    extern fn virtax_page_alone(which: *Page) bool;
+    pub const isAlone = virtax_page_alone;
+    extern fn virtax_page_same(a: *Page, b: *Page) bool;
+    pub const same = virtax_page_same;
     extern fn virtax_zero_page() *Page;
     extern fn virtax_insert(fault: *VmFault, inserted: *Page, write: bool) u32;
     extern fn virtax_insert_near(fault: *VmFault, offset: i64, inserted: *Page) bool;

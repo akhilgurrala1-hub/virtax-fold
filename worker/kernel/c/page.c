@@ -24,6 +24,71 @@ void virtax_page_get(struct page *page)
 	get_page(page);
 }
 
+/*
+ * A folded page is one that several stores may have: its `private` is
+ * VIRTAX_FOLDED plus the number of entries that have it. Any other page of
+ * the module has 0 there. A folded page's bytes never change: every mapping
+ * of it is read only, and a write takes a copy, though one store alone has it.
+ * The mark is never taken off, not even with the last entry: a page being put
+ * away may come back to several stores at once.
+ */
+#define VIRTAX_FOLDED (1L << 40)
+
+static atomic_long_t *virtax_sharers(struct page *page)
+{
+	BUILD_BUG_ON(sizeof(page->private) != sizeof(atomic_long_t));
+	return (atomic_long_t *)&page->private;
+}
+
+bool virtax_page_folded(struct page *page)
+{
+	return atomic_long_read(virtax_sharers(page)) != 0;
+}
+
+/*
+ * Whether nothing but the store that has the page refers to it: no mapping,
+ * no read in flight, no device still writing into it (get_user_pages). Asked
+ * once the page is unmapped, under every bucket lock a fault could map it
+ * again under.
+ */
+bool virtax_page_alone(struct page *page)
+{
+	return page_count(page) == 1 && !folio_mapped(page_folio(page));
+}
+
+bool virtax_page_seal(struct page *page)
+{
+	if (!virtax_page_alone(page))
+		return false;
+	atomic_long_set(virtax_sharers(page), VIRTAX_FOLDED + 1);
+	return true;
+}
+
+/* One more store has the page: whether it is the first, so that its memory is to be counted. */
+bool virtax_page_shared(struct page *page)
+{
+	long was = atomic_long_fetch_add_unless(virtax_sharers(page), 1, 0);
+
+	return was == 0 || was == VIRTAX_FOLDED;
+}
+
+/* One store fewer has the page: whether that was the last, or its only one. */
+bool virtax_page_unshared(struct page *page)
+{
+	return !virtax_page_folded(page) || atomic_long_dec_return(virtax_sharers(page)) == VIRTAX_FOLDED;
+}
+
+bool virtax_page_same(struct page *a, struct page *b)
+{
+	void *left = kmap_local_page(a);
+	void *right = kmap_local_page(b);
+	bool same = !memcmp(left, right, PAGE_SIZE);
+
+	kunmap_local(right);
+	kunmap_local(left);
+	return same;
+}
+
 bool virtax_page_mapped(struct page *page)
 {
 	return folio_mapped(page_folio(page));

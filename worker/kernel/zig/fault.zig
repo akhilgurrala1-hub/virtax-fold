@@ -13,7 +13,7 @@ fn served(region: *Region, index: u64, fault: *kernel.VmFault, write: bool, curr
         const page = (try chain.below(index, chain.depth)) orelse kernel.page.zero();
         return kernel.page.insert(fault, page, false);
     }
-    const own = try chain.owned(index);
+    const own = try chain.owned(region, index);
     region.markWritten(index);
     const stale = if (current) |mapped|
         mapped != own.page
@@ -39,7 +39,7 @@ fn needed(region: *Region, index: u64, write: bool) u64 {
         const layer = chain.layers[level];
         if (kernel.store.get(layer.store, index)) |page| {
             if (!write) return 0;
-            if (first) return if (page == kernel.page.zero()) 1 else 0;
+            if (first) return if (page == kernel.page.zero() or kernel.page.isFolded(page)) 1 else 0;
             return 1;
         }
         if (kernel.store.slot(layer.store, index) != 0) return if (write and !first) 2 else 1;
