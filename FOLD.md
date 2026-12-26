@@ -2,9 +2,9 @@
 
 Virtax starts a machine from a point in a fraction of a second because the new machine shares the point's memory. That sharing only ever goes down. Every page a machine writes becomes its own for good, even when the machine beside it writes the very same bytes: the same packages installed, the same model loaded, the same build run.
 
-[![Free memory during a recorded run: it falls while five machines install NumPy and jumps back up when Fold runs](https://raw.githubusercontent.com/akhilgurrala1-hub/virtax-fold/video/run.jpg)](https://github.com/akhilgurrala1-hub/virtax-fold/blob/video/fold.mp4)
+[![Free memory during a recorded run: it falls while five machines install NumPy and jumps back up when Fold runs](https://raw.githubusercontent.com/akhilgurrala1-hub/virtax-fold/video/run.jpg)](https://akhilgurrala1-hub.github.io/virtax-fold/)
 
-[Watch the video](https://github.com/akhilgurrala1-hub/virtax-fold/blob/video/fold.mp4) (1 min 43 s; the picture is from the recorded run in it).
+[Watch the video](https://akhilgurrala1-hub.github.io/virtax-fold/) (1 min 43 s; the picture is from the recorded run in it).
 
 Fold brings those pages back together **while the machines run**. Five forks that each install pandas and scikit-learn:
 
