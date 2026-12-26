@@ -470,9 +470,24 @@ fn folding_while_machines_write_never_gives_one_machine_a_byte_of_another() {
 #[test]
 #[ignore = "needs root and the host module loaded"]
 fn a_first_write_to_a_folded_page_costs_about_what_one_to_a_shared_layer_does() {
-    const MANY: u64 = 64 * MIB / PAGE;
     let control = crate::common::open().unwrap();
-    let mut made = twins(&control, 2, MANY, "cost");
+    // The best of a few rounds: in the first ones the VM touches memory it never had, which costs more than either write.
+    let rounds: Vec<[u64; 4]> = (0..6).map(|_| costs(&control)).collect();
+    let [fold, of_folded, of_fork, after] =
+        std::array::from_fn(|which| rounds.iter().map(|round| round[which]).min().unwrap());
+    println!(
+        "virtax-try: a fold takes {fold} ns a page; a first write to a folded page {of_folded} ns, to a page of a shared layer {of_fork} ns, a write after that {after} ns"
+    );
+    assert!(
+        of_folded < of_fork * 4,
+        "{of_folded} ns against {of_fork} ns"
+    );
+}
+
+/// The ns a page that a fold, a first write to a folded page, one to a page of a shared layer and a write after that take.
+fn costs(control: &Control) -> [u64; 4] {
+    const MANY: u64 = 64 * MIB / PAGE;
+    let mut made = twins(control, 2, MANY, "cost");
     let each = |mapping: &Mapping| {
         let started = Instant::now();
         for index in 0..MANY {
@@ -485,32 +500,26 @@ fn a_first_write_to_a_folded_page_costs_about_what_one_to_a_shared_layer_does() 
             assert!(mapping.page(index)[0] == pattern(1, index)[0]);
         }
     };
-    made[0].0 = freeze(&control, &made[0].0);
+    made[0].0 = freeze(control, &made[0].0);
     let frozen = frozen_layer(&made[0].0);
     let fork = mapped(
-        &control,
+        control,
         MANY,
         std::slice::from_ref(&frozen),
         &format!("fold-cost-fork-{}", std::process::id()),
     );
-    let (base, twin) = (twins(&control, 1, MANY, "cost-base"), &made[1]);
+    let (base, twin) = (twins(control, 1, MANY, "cost-base"), &made[1]);
     let started = Instant::now();
-    let came = folded(&control, &base[0].0, &twin.0, &all(MANY));
+    let came = folded(control, &base[0].0, &twin.0, &all(MANY));
     let fold = started.elapsed().as_nanos() as u64 / MANY;
     assert_eq!(came as u64, MANY);
     read(&fork.1);
     read(&twin.1);
     let (of_fork, of_folded) = (each(&fork.1), each(&twin.1));
-    println!(
-        "virtax-try: a fold takes {fold} ns a page; a first write to a folded page {of_folded} ns, to a page of a shared layer {of_fork} ns, a write after that {} ns",
-        each(&twin.1)
-    );
-    assert!(
-        of_folded < of_fork * 4,
-        "{of_folded} ns against {of_fork} ns"
-    );
+    let after = each(&twin.1);
     made.push(fork);
     made.extend(base);
-    removed(&control, made);
-    forgotten(&control, [&frozen]);
+    removed(control, made);
+    forgotten(control, [&frozen]);
+    [fold, of_folded, of_fork, after]
 }
